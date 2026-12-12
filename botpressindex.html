@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FoodBridge AI - predict and redistribute surplus food</title>
+<style>
+:root{--ink:#14201b;--muted:#5b6b63;--bg:#f3f6f4;--card:#fff;--line:#d7dfda;--green:#1f6b4a;--dark:#14492f;--saffron:#e0961a;--red:#b3402a}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--dark);color:#fff;padding:22px 16px 0}
+.wrap{max-width:900px;margin:0 auto}
+h1{font:700 28px/1.2 Georgia,"Times New Roman",serif;margin:0 0 4px}
+header p{margin:0 0 16px;color:#cfe3d8;max-width:60ch}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{border:0;background:transparent;color:#cfe3d8;font:inherit;padding:10px 16px;cursor:pointer;border-radius:8px 8px 0 0;white-space:nowrap}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+main{padding:20px 16px 48px}
+section{display:none}
+section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+h2{font:700 20px/1.3 Georgia,serif;margin:0 0 12px}
+h3{font-size:16px;margin:0 0 4px}
+label{display:block;font-size:14px;color:var(--muted);margin-bottom:10px}
+input,select{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.btn{background:var(--green);color:#fff;border:0;border-radius:6px;padding:11px 18px;font:600 15px system-ui,sans-serif;cursor:pointer}
+.btn:hover{background:var(--dark)}
+.btn.alt{background:#fff;color:var(--green);border:1px solid var(--green)}
+.muted{color:var(--muted);font-size:14px}
+.match{border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:10px;display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.match.best{border:2px solid var(--green);background:#f1f8f4}
+.score{font:700 22px Georgia,serif;color:var(--green)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#e6efe9;color:var(--dark);margin-right:4px}
+.tag.warn{background:#fbeccc;color:#7a4b00}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.stat b{display:block;font:700 28px Georgia,serif;color:var(--green)}
+svg{width:100%;height:auto;display:block}
+.legend span{display:inline-block;margin-right:14px;font-size:14px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+.advice{background:#fff7e6;border:1px solid #f0d9a8;border-radius:8px;padding:12px;margin-top:12px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>FoodBridge AI</h1>
+<p>Helps canteens, hostel messes and restaurants predict how much food will be left over, then finds the nearest NGO that can collect it before it spoils.</p>
+<nav role="tablist" aria-label="Sections">
+<button role="tab" data-tab="share" aria-selected="true">Share surplus</button>
+<button role="tab" data-tab="forecast" aria-selected="false">Forecast</button>
+<button role="tab" data-tab="impact" aria-selected="false">Impact</button>
+</nav></div></header>
+
+<main><div class="wrap">
+
+<section id="share" class="on">
+<div class="card">
+<h2>Log today's leftover food</h2>
+<div class="row">
+<label>Food item<input id="item" value="Veg biryani"></label>
+<label>Type<select id="ftype"><option value="veg">Cooked vegetarian</option><option value="nonveg">Cooked non-vegetarian</option><option value="packed">Packaged / bakery</option></select></label>
+<label>Quantity (kg)<input id="qty" type="number" min="1" step="0.5" value="12"></label>
+<label>Safe to eat for (hours)<input id="hrs" type="number" min="0.5" step="0.5" value="3"></label>
+</div>
+<button class="btn" id="find">Find best receiver</button>
+<p class="muted">Receivers are ranked on distance, whether they can take the full quantity, and whether the pickup can happen before the food turns unsafe.</p>
+</div>
+<div id="matches"></div>
+</section>
+
+<section id="forecast">
+<div class="card">
+<h2>Surplus forecast</h2>
+<div class="legend"><span><i class="sw" style="background:#9bbfae"></i>Past surplus (kg)</span><span><i class="sw" style="background:var(--saffron)"></i>Predicted (kg)</span></div>
+<div id="chart"></div>
+<div id="advice" class="advice"></div>
+<p class="muted" id="modelnote"></p>
+</div>
+<div class="card">
+<h2>Add today's actual surplus</h2>
+<div class="row">
+<label>Surplus today (kg)<input id="actual" type="number" min="0" step="0.5" value="20"></label>
+<label>Food usually cooked per day (kg)<input id="cooked" type="number" min="1" value="120"></label>
+</div>
+<button class="btn" id="addActual">Add and refit model</button>
+<button class="btn alt" id="reset">Reset sample data</button>
+</div>
+</section>
+
+<section id="impact">
+<div class="stats" id="stats"></div>
+<div class="card" style="margin-top:16px">
+<h2>Pickup requests</h2>
+<div id="log"></div>
+</div>
+<p class="muted">Meals use 0.4 kg per meal and CO2 uses 2.5 kg CO2e per kg of food, both rough planning figures. Receivers and history are sample data for the prototype.</p>
+</section>
+
+</div></main>
+
+<script>
+"use strict";
+var DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+var RECEIVERS=[
+ {name:"Annapurna Food Bank",km:2.5,cap:30,takes:["veg","nonveg","packed"],hours:"Pickup till 10 pm"},
+ {name:"Asha Children's Home",km:4.8,cap:15,takes:["veg","packed"],hours:"Pickup till 9 pm"},
+ {name:"Seva Night Shelter",km:7.2,cap:40,takes:["veg","nonveg"],hours:"Pickup till 11 pm"},
+ {name:"Community Kitchen Hub",km:1.6,cap:8,takes:["veg","packed"],hours:"Pickup till 8 pm"},
+ {name:"Old Age Home Sadhana",km:9.5,cap:25,takes:["veg"],hours:"Pickup till 8:30 pm"}
+];
+var SAMPLE=[22,19,24,21,17,31,28,23,20,25,22,18,33,29];
+var state=load()||fresh();
+
+function fresh(){
+ var h=[],d=new Date();d.setDate(d.getDate()-SAMPLE.length);
+ SAMPLE.forEach(function(kg){d.setDate(d.getDate()+1);h.push({d:iso(d),kg:kg});});
+ return {history:h,log:[],cooked:120};
+}
+function iso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function load(){try{var s=localStorage.getItem("foodbridge");return s?JSON.parse(s):null;}catch(e){return null;}}
+function save(){try{localStorage.setItem("foodbridge",JSON.stringify(state));}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function avg(a){return a.reduce(function(x,y){return x+y;},0)/a.length;}
+function $(id){return document.getElementById(id);}
+
+/* ---------- Forecast model: linear trend + day-of-week correction ---------- */
+function fitModel(){
+ var h=state.history,n=h.length,xs=h.map(function(_,i){return i;}),ys=h.map(function(r){return r.kg;});
+ var mx=avg(xs),my=avg(ys),num=0,den=0;
+ xs.forEach(function(x,i){num+=(x-mx)*(ys[i]-my);den+=(x-mx)*(x-mx);});
+ var slope=den?num/den:0,icpt=my-slope*mx,adj={},cnt={};
+ h.forEach(function(r,i){var w=new Date(r.d+"T00:00:00").getDay();adj[w]=(adj[w]||0)+(r.kg-(icpt+slope*i));cnt[w]=(cnt[w]||0)+1;});
+ Object.keys(adj).forEach(function(k){adj[k]/=cnt[k];});
+ function pred(i,w){return Math.max(0,icpt+slope*i+(adj[w]||0));}
+ var err=0;h.forEach(function(r,i){err+=Math.abs(r.kg-pred(i,new Date(r.d+"T00:00:00").getDay()));});
+ return {pred:pred,mae:err/n,slope:slope,n:n};
+}
+function forecast(){
+ var m=fitModel(),last=new Date(state.history[state.history.length-1].d+"T00:00:00"),out=[];
+ for(var k=1;k<=7;k++){var d=new Date(last);d.setDate(d.getDate()+k);var w=d.getDay();out.push({label:DAYS[w],kg:m.pred(state.history.length-1+k,w)});}
+ return {m:m,next:out};
+}
+function drawForecast(){
+ var f=forecast(),past=state.history.slice(-14),all=past.map(function(r){return {label:DAYS[new Date(r.d+"T00:00:00").getDay()],kg:r.kg,p:false};}).concat(f.next.map(function(r){return {label:r.label,kg:r.kg,p:true};}));
+ var W=640,H=230,pad=26,max=Math.max.apply(null,all.map(function(r){return r.kg;}))*1.15,bw=(W-pad*2)/all.length,s="";
+ all.forEach(function(r,i){
+  var h=(r.kg/max)*(H-60),x=pad+i*bw+3,y=H-30-h;
+  s+='<rect x="'+x+'" y="'+y+'" width="'+(bw-6)+'" height="'+h+'" rx="2" fill="'+(r.p?"#e0961a":"#9bbfae")+'"/>';
+  s+='<text x="'+(x+(bw-6)/2)+'" y="'+(y-4)+'" font-size="10" text-anchor="middle" fill="#14201b">'+Math.round(r.kg)+'</text>';
+  s+='<text x="'+(x+(bw-6)/2)+'" y="'+(H-14)+'" font-size="10" text-anchor="middle" fill="#5b6b63">'+r.label+'</text>';
+ });
+ $("chart").innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Bar chart of past and predicted food surplus in kilograms">'+s+'</svg>';
+ var t=f.next[0],cut=t.kg*0.5;
+ $("advice").innerHTML="<b>Tomorrow ("+t.label+"):</b> expect about <b>"+t.kg.toFixed(1)+" kg</b> of surplus. Cook roughly <b>"+cut.toFixed(1)+" kg less</b> ("+(cut/state.cooked*100).toFixed(1)+"% of your usual "+state.cooked+" kg) and keep about <b>"+(t.kg-cut).toFixed(1)+" kg</b> ready for pickup.";
+ $("modelnote").textContent="Model: straight-line trend plus a correction for each day of the week, refitted on "+f.m.n+" days of data. Average gap between the model and past data: "+f.m.mae.toFixed(1)+" kg. Trend: "+(f.m.slope>=0?"+":"")+f.m.slope.toFixed(2)+" kg per day.";
+}
+
+/* ---------- Matching: ranks receivers by distance, capacity and time slack ---------- */
+function rank(type,qty,hrs){
+ var minutes=hrs*60,list=[];
+ RECEIVERS.forEach(function(r){
+  var travel=r.km/20*60+15;
+  var why=[],ok=true;
+  if(r.takes.indexOf(type)<0){ok=false;why.push("does not accept this food type");}
+  if(travel>minutes){ok=false;why.push("about "+Math.round(travel)+" min away, food expires in "+Math.round(minutes)+" min");}
+  var dist=Math.max(0,1-r.km/12),cap=Math.min(1,r.cap/qty),slack=Math.max(0,Math.min(1,(minutes-travel)/minutes));
+  if(ok&&cap<1)why.push("can take only "+r.cap+" kg of "+qty+" kg");
+  var score=Math.round(100*(0.4*dist+0.3*cap+0.3*slack));
+  list.push({r:r,ok:ok,score:ok?score:0,why:why,travel:Math.round(travel)});
+ });
+ list.sort(function(a,b){return b.score-a.score;});
+ return list;
+}
+function showMatches(){
+ var item=$("item").value.trim()||"Food",type=$("ftype").value,qty=parseFloat($("qty").value),hrs=parseFloat($("hrs").value);
+ if(!(qty>0)||!(hrs>0)){$("matches").innerHTML='<div class="card">Enter a quantity and safe hours greater than zero.</div>';return;}
+ var list=rank(type,qty,hrs),html="",best=true;
+ list.forEach(function(x,i){
+  var cls=x.ok&&best?"match best":"match";
+  html+='<div class="'+cls+'"><div><h3>'+esc(x.r.name)+'</h3><span class="tag">'+x.r.km+' km</span><span class="tag">~'+x.travel+' min incl. loading</span><span class="tag">'+esc(x.r.hours)+'</span>'
+   +(x.why.length?'<div class="muted">'+(x.ok?'Note: ':'Not suitable: ')+esc(x.why.join("; "))+'</div>':'')+'</div>'
+   +'<div style="text-align:right">'+(x.ok?'<div class="score">'+x.score+'<span class="muted">/100</span></div><button class="btn" data-i="'+i+'">Send pickup request</button>':'<span class="tag warn">Unavailable</span>')+'</div></div>';
+  if(x.ok)best=false;
+ });
+ $("matches").innerHTML=html;
+ $("matches").querySelectorAll("button[data-i]").forEach(function(b){
+  b.addEventListener("click",function(){
+   var x=list[+b.dataset.i],give=Math.min(qty,x.r.cap);
+   state.log.unshift({t:new Date().toLocaleString(),item:item,kg:give,to:x.r.name});save();
+   b.textContent="Request sent";b.disabled=true;drawImpact();
+  });
+ });
+}
+
+/* ---------- Impact ---------- */
+function drawImpact(){
+ var kg=state.log.reduce(function(s,r){return s+r.kg;},0);
+ $("stats").innerHTML='<div class="stat"><b>'+kg.toFixed(1)+'</b>kg food redirected</div><div class="stat"><b>'+Math.round(kg/0.4)+'</b>meals served</div><div class="stat"><b>'+(kg*2.5).toFixed(0)+'</b>kg CO2e avoided</div><div class="stat"><b>'+state.log.length+'</b>pickups requested</div>';
+ $("log").innerHTML=state.log.length?'<table><tr><th>Time</th><th>Food</th><th>kg</th><th>Receiver</th></tr>'+state.log.map(function(r){return '<tr><td>'+esc(r.t)+'</td><td>'+esc(r.item)+'</td><td>'+r.kg+'</td><td>'+esc(r.to)+'</td></tr>';}).join("")+'</table>':'<p class="muted">No pickups yet. Log leftover food on the Share surplus tab to send one.</p>';
+}
+
+/* ---------- Wiring ---------- */
+document.querySelectorAll("nav button").forEach(function(b){
+ b.addEventListener("click",function(){
+  document.querySelectorAll("nav button").forEach(function(x){x.setAttribute("aria-selected",x===b);});
+  document.querySelectorAll("section").forEach(function(s){s.classList.toggle("on",s.id===b.dataset.tab);});
+ });
+});
+$("find").addEventListener("click",showMatches);
+$("addActual").addEventListener("click",function(){
+ var v=parseFloat($("actual").value),c=parseFloat($("cooked").value);
+ if(!(v>=0)||!(c>0))return;
+ state.cooked=c;
+ var today=iso(new Date()),h=state.history,last=h[h.length-1];
+ if(last.d===today)last.kg=v;
+ else{var d=new Date(last.d+"T00:00:00");d.setDate(d.getDate()+1);h.push({d:iso(d),kg:v});}
+ if(h.length>30)h.shift();
+ save();drawForecast();
+});
+$("reset").addEventListener("click",function(){state=fresh();save();drawForecast();drawImpact();$("matches").innerHTML="";});
+$("cooked").value=state.cooked;
+drawForecast();drawImpact();
+</script>
+</body>
+</html>
